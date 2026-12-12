@@ -2,62 +2,38 @@
 
 #include <gtest/gtest.h>
 
-#include <network_guardian/application/PacketParser.hpp>
-#include <network_guardian/application/PacketMapper.hpp>
 #include <network_guardian/application/ConnectionTracker.hpp>
+#include <network_guardian/application/PacketMapper.hpp>
+#include <network_guardian/application/PacketParser.hpp>
 
+TEST(Pipeline, ParserToTracker) {
 
-TEST(Pipeline,
-ParserToTracker)
-{
+  PacketParser parser;
 
+  PacketMapper mapper;
 
-PacketParser parser;
+  ConnectionTracker tracker;
 
-PacketMapper mapper;
+  uint8_t raw[54]{};
 
-ConnectionTracker tracker;
+  raw[12] = 0x08;
+  raw[13] = 0x00;
 
+  raw[14] = 0x45;
 
+  raw[17] = 40; // IPv4 + TCP headers.
+  raw[23] = 6;
 
-uint8_t raw[54]{};
+  raw[34 + 12] = 0x50;
+  raw[34 + 13] = 0x02;
 
+  auto parsed = parser.parse(raw, sizeof(raw));
 
-raw[12]=0x08;
-raw[13]=0x00;
+  ASSERT_TRUE(parsed);
 
-raw[14]=0x45;
+  Packet packet = mapper.map(*parsed);
 
-raw[23]=6;
+  tracker.processPacket(packet);
 
-
-raw[34+12]=0x50;
-raw[34+13]=0x02;
-
-
-
-auto parsed =
-parser.parse(
-raw,
-sizeof(raw));
-
-
-
-ASSERT_TRUE(parsed);
-
-
-
-Packet packet =
-mapper.map(*parsed);
-
-
-
-tracker.processPacket(packet);
-
-
-
-EXPECT_EQ(
-tracker.getActiveConnectionsCount(),
-1);
-
+  EXPECT_EQ(tracker.getActiveConnectionsCount(), 1);
 }

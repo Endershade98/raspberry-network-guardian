@@ -2,11 +2,10 @@
 
 #pragma once
 
-
 enum class ConnectionState {
-    CLOSED,
-    SYN_RECEIVED,
-    ESTABLISHED,
-    FIN_WAIT,
-    TIME_WAIT
+  CLOSED,
+  SYN_RECEIVED,
+  ESTABLISHED,
+  FIN_WAIT,
+  TIME_WAIT
 };

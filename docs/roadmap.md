@@ -108,6 +108,12 @@ Goal:
 
 Convert raw network frames into structured domain packets.
 
+Parser hardening for the standalone MVP: accept Ethernet II carrying complete,
+unfragmented IPv4/TCP datagrams. Bound TCP reads by IPv4 Total Length and validate
+the TCP Data Offset. Ethernet padding is outside the datagram. The parser
+returns an empty optional for malformed or unsupported frames. Per-reason
+counters belong to the runtime metrics milestone.
+
 Completed:
 
 Implemented:

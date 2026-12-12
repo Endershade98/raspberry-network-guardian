@@ -2,8 +2,6 @@
 
 #pragma once
 
-
-
 #include <atomic>
 #include <string>
 #include <thread>
@@ -17,21 +15,21 @@
 
 class RawSocketSniffer : public RawSocketSnifferInterface {
 public:
-    explicit RawSocketSniffer(const std::string& interface);
-    ~RawSocketSniffer();
+  explicit RawSocketSniffer(const std::string &interface);
+  ~RawSocketSniffer();
 
-    bool start() override;
-    void stop() override;
-    void setCallback(PacketCallback cb) override;
+  bool start() override;
+  void stop() override;
+  void setCallback(PacketCallback cb) override;
 
 private:
-    void captureLoop();
+  void captureLoop();
 
-    int sockfd{-1};
+  int sockfd{-1};
 
-    std::string interface;
-    std::atomic<bool> running{false};
-    std::thread worker;
+  std::string interface;
+  std::atomic<bool> running{false};
+  std::thread worker;
 
-    PacketCallback callback;
+  PacketCallback callback;
 };

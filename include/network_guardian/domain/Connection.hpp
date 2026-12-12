@@ -7,11 +7,10 @@
 #include <network_guardian/domain/ConnectionKey.hpp>
 #include <network_guardian/domain/ConnectionState.hpp>
 
-
 struct Connection {
-    ConnectionKey key{};
-    ConnectionState state{ConnectionState::CLOSED};
+  ConnectionKey key{};
+  ConnectionState state{ConnectionState::CLOSED};
 
-    uint32_t last_seq{0};
-    uint32_t last_ack{0};
+  uint32_t last_seq{0};
+  uint32_t last_ack{0};
 };

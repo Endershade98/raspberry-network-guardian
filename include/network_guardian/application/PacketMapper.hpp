@@ -4,13 +4,7 @@
 
 #include <network_guardian/domain/Packet.hpp>
 
-
-class PacketMapper
-{
+class PacketMapper {
 public:
-
-    Packet map(
-        const ParsedPacket& parsed
-    ) const;
-
+  Packet map(const ParsedPacket &parsed) const;
 };

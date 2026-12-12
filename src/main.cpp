@@ -7,139 +7,70 @@
 #include <iostream>
 #include <string>
 
-
-namespace
-{
+namespace {
 
 std::atomic<bool> running{true};
 
+void signalHandler(int signal) {
+  std::cout << "\n[INFO] Shutdown signal received: " << signal << "\n";
 
-void signalHandler(int signal)
-{
-    std::cout
-        << "\n[INFO] Shutdown signal received: "
-        << signal
-        << "\n";
-
-    running = false;
+  running = false;
 }
 
+void registerSignals() {
+  std::signal(SIGINT, signalHandler);
 
-void registerSignals()
-{
-    std::signal(
-        SIGINT,
-        signalHandler
-    );
-
-    std::signal(
-        SIGTERM,
-        signalHandler
-    );
+  std::signal(SIGTERM, signalHandler);
 }
 
+std::string defaultInterface() { return "eth0"; }
 
-std::string defaultInterface()
-{
-    return "eth0";
-}
+} // namespace
 
+int main(int argc, char *argv[]) {
 
-}
+  registerSignals();
 
+  std::string interface = defaultInterface();
 
+  if (argc > 1) {
+    interface = argv[1];
+  }
 
-int main(
-    int argc,
-    char* argv[]
-)
-{
+  std::cout << "[INFO] Raspberry Network Guardian starting\n";
 
-    registerSignals();
+  std::cout << "[INFO] Interface: " << interface << "\n";
 
+  RawSocketSniffer sniffer(interface);
 
-    std::string interface =
-        defaultInterface();
+  sniffer.setCallback([](const uint8_t *, std::size_t length) {
+    std::cout << "[PACKET] captured " << length << " bytes\n";
+  });
 
+  if (!sniffer.start()) {
 
+    std::cerr << "[ERROR] Failed to start packet sniffer\n";
 
-    if (argc > 1)
-    {
-        interface = argv[1];
-    }
+    return EXIT_FAILURE;
+  }
 
+  std::cout << "[INFO] Capture started\n";
 
+  while (running) {
+    // Future:
+    // CLI commands
+    // metrics
+    // persistence loop
+    // state monitoring
 
-    std::cout
-        << "[INFO] Raspberry Network Guardian starting\n";
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
 
+  std::cout << "[INFO] Stopping capture...\n";
 
-    std::cout
-        << "[INFO] Interface: "
-        << interface
-        << "\n";
+  sniffer.stop();
 
+  std::cout << "[INFO] Shutdown completed\n";
 
-
-    RawSocketSniffer sniffer(interface);
-
-
-
-    sniffer.setCallback(
-        [](const uint8_t*, std::size_t length)
-        {
-
-            std::cout
-                << "[PACKET] captured "
-                << length
-                << " bytes\n";
-
-        }
-    );
-
-
-
-    if (!sniffer.start())
-    {
-
-        std::cerr
-            << "[ERROR] Failed to start packet sniffer\n";
-
-        return EXIT_FAILURE;
-    }
-
-
-
-    std::cout
-        << "[INFO] Capture started\n";
-
-
-    while (running)
-    {
-        // Future:
-        // CLI commands
-        // metrics
-        // persistence loop
-        // state monitoring
-
-        std::this_thread::sleep_for(
-            std::chrono::milliseconds(200)
-        );
-    }
-
-
-
-    std::cout
-        << "[INFO] Stopping capture...\n";
-
-
-    sniffer.stop();
-
-
-
-    std::cout
-        << "[INFO] Shutdown completed\n";
-
-
-    return EXIT_SUCCESS;
+  return EXIT_SUCCESS;
 }

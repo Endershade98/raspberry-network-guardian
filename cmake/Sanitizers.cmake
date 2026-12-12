@@ -11,7 +11,7 @@ function(enable_sanitizers target)
 
 
     target_compile_options(${target}
-        PRIVATE
+        PUBLIC
 
         -fsanitize=address
         -fsanitize=undefined
@@ -21,7 +21,7 @@ function(enable_sanitizers target)
 
 
     target_link_options(${target}
-        PRIVATE
+        PUBLIC
 
         -fsanitize=address
         -fsanitize=undefined
