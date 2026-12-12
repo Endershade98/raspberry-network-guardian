@@ -4,17 +4,14 @@
 
 #include <network_guardian/infrastructure/RawSocketSniffer.hpp>
 
+TEST(RawSocketSnifferIntegrationTest, StartAndStopRealSocket) {
+  RawSocketSniffer sniffer("lo");
 
-TEST(RawSocketSnifferIntegrationTest, StartAndStopRealSocket)
-{
-    RawSocketSniffer sniffer("lo");
+  if (!sniffer.start()) {
+    GTEST_SKIP() << "Need root privileges";
+  }
 
-    if (!sniffer.start())
-    {
-        GTEST_SKIP() << "Need root privileges";
-    }
+  sniffer.stop();
 
-    sniffer.stop();
-
-    SUCCEED();
+  SUCCEED();
 }

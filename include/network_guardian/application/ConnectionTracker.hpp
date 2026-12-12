@@ -2,59 +2,31 @@
 
 #pragma once
 
-#include <unordered_map>
-#include <optional>
 #include <cstddef>
+#include <optional>
+#include <unordered_map>
 
 #include <network_guardian/domain/Connection.hpp>
 #include <network_guardian/domain/Packet.hpp>
 #include <network_guardian/domain/StateMachine.hpp>
 
-
-class ConnectionTracker
-{
+class ConnectionTracker {
 
 public:
+  void processPacket(const Packet &packet);
 
-    void processPacket(
-        const Packet& packet);
+  std::optional<Connection> getConnection(const ConnectionKey &) const;
 
-
-    std::optional<Connection>
-    getConnection(
-        const ConnectionKey&) const;
-
-
-
-    std::size_t
-    getActiveConnectionsCount() const;
-
-
+  std::size_t getActiveConnectionsCount() const;
 
 private:
+  std::unordered_map<ConnectionKey, Connection, ConnectionKeyHash> connections;
 
+  ConnectionKey extractKey(const Packet &) const;
 
-    std::unordered_map<
-        ConnectionKey,
-        Connection,
-        ConnectionKeyHash
-    > connections;
+  void updateState(Connection &, const Packet &);
 
+  void handleClosedConnection(const ConnectionKey &);
 
-
-    ConnectionKey extractKey(
-        const Packet&) const;
-
-
-
-    void updateState(
-        Connection&,
-        const Packet&);
-
-
-
-    void handleClosedConnection(
-        const ConnectionKey&);
-
-    StateMachine stateMachine;
+  StateMachine stateMachine;
 };

@@ -2,54 +2,29 @@
 
 #include <network_guardian/application/PacketMapper.hpp>
 
+Packet PacketMapper::map(const ParsedPacket &parsed) const {
 
-Packet PacketMapper::map(
-    const ParsedPacket& parsed
-) const
-{
+  Packet packet{};
 
-    Packet packet{};
+  packet.src_ip = parsed.ipv4.sourceAddress;
 
+  packet.dst_ip = parsed.ipv4.destinationAddress;
 
-    packet.src_ip =
-        parsed.ipv4.sourceAddress;
+  packet.src_port = parsed.tcp.sourcePort;
 
+  packet.dst_port = parsed.tcp.destinationPort;
 
-    packet.dst_ip =
-        parsed.ipv4.destinationAddress;
+  packet.seq = parsed.tcp.sequenceNumber;
 
+  packet.ack = parsed.tcp.acknowledgementNumber;
 
-    packet.src_port =
-        parsed.tcp.sourcePort;
+  packet.syn = parsed.tcp.syn;
 
+  packet.ack_flag = parsed.tcp.ack;
 
-    packet.dst_port =
-        parsed.tcp.destinationPort;
+  packet.fin = parsed.tcp.fin;
 
+  packet.rst = parsed.tcp.rst;
 
-    packet.seq =
-        parsed.tcp.sequenceNumber;
-
-
-    packet.ack =
-        parsed.tcp.acknowledgementNumber;
-
-
-    packet.syn =
-        parsed.tcp.syn;
-
-
-    packet.ack_flag =
-        parsed.tcp.ack;
-
-
-    packet.fin =
-        parsed.tcp.fin;
-
-
-    packet.rst =
-        parsed.tcp.rst;
-
-
-    return packet;
+  return packet;
 }

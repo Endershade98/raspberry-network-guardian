@@ -4,14 +4,10 @@
 
 #include <network_guardian/domain/Packet.hpp>
 
+TEST(PacketTest, DefaultPacket) {
 
-TEST(PacketTest, DefaultPacket)
-{
+  Packet packet{};
 
-    Packet packet{};
-
-
-    EXPECT_EQ(packet.src_ip,0);
-    EXPECT_FALSE(packet.syn);
-
+  EXPECT_EQ(packet.src_ip, 0);
+  EXPECT_FALSE(packet.syn);
 }

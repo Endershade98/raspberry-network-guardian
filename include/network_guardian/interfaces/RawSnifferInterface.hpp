@@ -2,18 +2,17 @@
 
 #pragma once
 
-#include <functional>
 #include <cstdint>
-
+#include <functional>
 
 class RawSocketSnifferInterface {
-    public:
-        using PacketCallback = std::function<void(const uint8_t*, size_t)>;
+public:
+  using PacketCallback = std::function<void(const uint8_t *, size_t)>;
 
-        virtual ~RawSocketSnifferInterface() = default;
+  virtual ~RawSocketSnifferInterface() = default;
 
-        virtual bool start() = 0;
-        virtual void stop() = 0;
-        
-        virtual void setCallback(PacketCallback cb) = 0;
+  virtual bool start() = 0;
+  virtual void stop() = 0;
+
+  virtual void setCallback(PacketCallback cb) = 0;
 };
