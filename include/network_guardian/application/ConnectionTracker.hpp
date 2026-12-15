@@ -1,10 +1,7 @@
-// include/network_guardian/application/ConnectionTracker.hpp
-
 #pragma once
 
 #include <cstddef>
 #include <optional>
-#include <unordered_map>
 
 #include <network_guardian/domain/Connection.hpp>
 #include <network_guardian/domain/Packet.hpp>
@@ -19,14 +16,7 @@ public:
 
   std::size_t getActiveConnectionsCount() const;
 
-private:
+  private:
   std::unordered_map<ConnectionKey, Connection, ConnectionKeyHash> connections;
-
-  ConnectionKey extractKey(const Packet &) const;
-
-  void updateState(Connection &, const Packet &);
-
-  void handleClosedConnection(const ConnectionKey &);
-
   StateMachine stateMachine;
 };
