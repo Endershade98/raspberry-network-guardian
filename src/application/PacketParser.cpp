@@ -91,7 +91,8 @@ bool PacketParser::parseTCP(const uint8_t *buffer, std::size_t ipv4End,
   const std::size_t headerSize = (tcp[12] >> 4) * 4;
   if (headerSize < tcpMinHeaderSize || headerSize > tcpLength)
     return false;
-
+  
+  header.payloadBytes = static_cast<uint16_t>(tcpLength - headerSize);
   header.sourcePort = readBigEndian16(tcp);
   header.destinationPort = readBigEndian16(tcp + 2);
   header.sequenceNumber = readBigEndian32(tcp + 4);

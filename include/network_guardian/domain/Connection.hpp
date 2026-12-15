@@ -1,5 +1,3 @@
-// include/network_guardian/domain/Connection.hpp
-
 #pragma once
 
 #include <cstdint>
@@ -7,10 +5,22 @@
 #include <network_guardian/domain/ConnectionKey.hpp>
 #include <network_guardian/domain/ConnectionState.hpp>
 
+
+enum class FlowDirection { FirstToSecond, SecondToFirst };
+
+struct DirectionCounters {
+  uint64_t segments{0};
+  uint64_t payloadBytes{0};
+};
+
 struct Connection {
   ConnectionKey key{};
   ConnectionState state{ConnectionState::CLOSED};
 
   uint32_t last_seq{0};
   uint32_t last_ack{0};
+
+  std::optional<FlowDirection> initiatorDirection{};
+  DirectionCounters firstToSecond{};
+  DirectionCounters secondToFirst{};
 };

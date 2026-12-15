@@ -76,3 +76,62 @@ TEST(ConnectionTrackerTest, RemovesRST) {
 
   EXPECT_EQ(tracker.getActiveConnectionsCount(), 0);
 }
+
+TEST(ConnectionTrackerTest, CountsBothDirectionsInOneFlow) {
+  ConnectionTracker tracker;
+  Packet syn{};
+  syn.src_ip = syn.dst_ip = 1;
+  syn.src_port = 50000;
+  syn.dst_port = 80;
+  syn.syn = true;
+  tracker.processPacket(syn);
+
+  Packet reply{};
+  reply.src_ip = reply.dst_ip = 1;
+  reply.src_port = 80;
+  reply.dst_port = 50000;
+  reply.syn = reply.ack_flag = true;
+  reply.payloadBytes = 12;
+  tracker.processPacket(reply);
+  tracker.processPacket(reply); // Count observed bytes, including duplicates.
+
+  const auto opening = tracker.getConnection({1, 1, 50000, 80});
+  ASSERT_TRUE(opening);
+  EXPECT_EQ(opening->state, ConnectionState::SYN_RECEIVED);
+
+  Packet data = syn;
+  data.syn = false;
+  data.ack_flag = true;
+  data.payloadBytes = 7;
+  tracker.processPacket(data);
+
+  EXPECT_EQ(tracker.getActiveConnectionsCount(), 1u);
+  const auto flow = tracker.getConnection({1, 1, 80, 50000});
+  ASSERT_TRUE(flow);
+  ASSERT_TRUE(flow->initiatorDirection);
+  EXPECT_EQ(*flow->initiatorDirection, FlowDirection::SecondToFirst);
+  EXPECT_EQ(flow->firstToSecond.segments, 2u);
+  EXPECT_EQ(flow->firstToSecond.payloadBytes, 24u);
+  EXPECT_EQ(flow->secondToFirst.segments, 2u);
+  EXPECT_EQ(flow->secondToFirst.payloadBytes, 7u);
+}
+
+TEST(ConnectionTrackerTest, KeepsDifferentEndpointPairsSeparate) {
+  ConnectionTracker tracker;
+  Packet syn{};
+  syn.src_ip = 2;
+  syn.dst_ip = 1;
+  syn.src_port = 50000;
+  syn.dst_port = 80;
+  syn.syn = true;
+  tracker.processPacket(syn);
+
+  // The same addresses and ports with different IP/port pairings.
+  syn.src_ip = 1;
+  syn.dst_ip = 2;
+  tracker.processPacket(syn);
+
+  EXPECT_EQ(tracker.getActiveConnectionsCount(), 2u);
+  EXPECT_TRUE(tracker.getConnection({2, 1, 50000, 80}));
+  EXPECT_TRUE(tracker.getConnection({1, 2, 50000, 80}));
+}

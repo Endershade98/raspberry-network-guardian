@@ -1,5 +1,3 @@
-// include/network_guardian/domain/Packet.hpp
-
 #pragma once
 
 #include <cstdint>
@@ -18,6 +16,8 @@ struct Packet {
   bool ack_flag{false};
   bool fin{false};
   bool rst{false};
+
+  uint16_t payloadBytes{0};
 };
 
 struct EthernetHeader {
@@ -50,6 +50,8 @@ struct TCPHeader {
   bool ack;
   bool fin;
   bool rst;
+
+  uint16_t payloadBytes{0};
 };
 
 struct ParsedPacket {

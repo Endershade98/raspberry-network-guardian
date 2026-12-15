@@ -1,5 +1,3 @@
-// src/application/PacketMapper.cpp
-
 #include <network_guardian/application/PacketMapper.hpp>
 
 Packet PacketMapper::map(const ParsedPacket &parsed) const {
@@ -25,6 +23,8 @@ Packet PacketMapper::map(const ParsedPacket &parsed) const {
   packet.fin = parsed.tcp.fin;
 
   packet.rst = parsed.tcp.rst;
+
+  packet.payloadBytes = parsed.tcp.payloadBytes;
 
   return packet;
 }
