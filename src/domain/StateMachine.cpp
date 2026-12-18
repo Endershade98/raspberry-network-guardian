@@ -2,6 +2,7 @@
 
 namespace {
 uint32_t nextSequenceAfterSyn(const Packet &packet) {
+  // SYN consumes one sequence number in addition to its payload bytes.
   return packet.seq + uint32_t{1} + packet.payloadBytes;
 }
 }
@@ -13,6 +14,7 @@ void StateMachine::observe(Connection &connection, const Packet &packet,
     return;
   }
 
+  // Evaluate this segment against the state that preceded its arrival.
   switch (connection.state) {
   case ConnectionState::CLOSED:
     if (packet.syn && !packet.ack_flag) {
@@ -25,6 +27,7 @@ void StateMachine::observe(Connection &connection, const Packet &packet,
   case ConnectionState::SYN_RECEIVED: {
     const bool fromInitiator = connection.initiatorDirection == direction;
 
+    // Keep the first SYN-ACK that acknowledges the observed opening SYN.
     if (!fromInitiator && packet.syn && packet.ack_flag &&
         packet.ack == connection.initiatorNextSeq &&
         !connection.responderNextSeq) {

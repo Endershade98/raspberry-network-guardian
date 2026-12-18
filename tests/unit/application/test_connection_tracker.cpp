@@ -1,5 +1,3 @@
-// tests/unit/test_connection_tracker.cpp
-
 #include <gtest/gtest.h>
 
 #include <network_guardian/application/ConnectionTracker.hpp>
@@ -7,14 +5,13 @@
 TEST(ConnectionTrackerTest, StartsEmpty) {
   ConnectionTracker tracker;
 
-  EXPECT_EQ(tracker.getActiveConnectionsCount(), 0);
+  EXPECT_EQ(tracker.getActiveConnectionsCount(), 0u);
 }
 
 TEST(ConnectionTrackerTest, CreatesConnectionOnSyn) {
   ConnectionTracker tracker;
 
   Packet packet{};
-
   packet.src_ip = 1;
   packet.dst_ip = 2;
   packet.src_port = 1000;
@@ -23,11 +20,9 @@ TEST(ConnectionTrackerTest, CreatesConnectionOnSyn) {
 
   tracker.processPacket(packet);
 
-  auto result = tracker.getConnection({1, 2, 1000, 80});
-
-  ASSERT_TRUE(result);
-
-  EXPECT_EQ(result->state, ConnectionState::SYN_RECEIVED);
+  const auto connection = tracker.getConnection({1, 2, 1000, 80});
+  ASSERT_TRUE(connection);
+  EXPECT_EQ(connection->state, ConnectionState::SYN_RECEIVED);
 }
 
 TEST(ConnectionTrackerTest, EstablishesHandshakeWithMatchingSequenceNumbers) {
@@ -60,7 +55,7 @@ TEST(ConnectionTrackerTest, EstablishesHandshakeWithMatchingSequenceNumbers) {
   reply.dst_port = 1000;
   reply.syn = reply.ack_flag = true;
   reply.seq = 500;
-  reply.ack = 102; // Incorrect acknowledgement of the opening SYN.
+  reply.ack = 102; // The opening SYN requires ACK 101.
   tracker.processPacket(reply);
   tracker.processPacket(ack);
   ASSERT_TRUE(tracker.getConnection(key));
@@ -82,13 +77,22 @@ TEST(ConnectionTrackerTest, EstablishesHandshakeWithMatchingSequenceNumbers) {
   const auto connection = tracker.getConnection(key);
   ASSERT_TRUE(connection);
   EXPECT_EQ(connection->state, ConnectionState::ESTABLISHED);
+
+  // Ordinary data after the handshake must keep the flow established.
+  Packet data = ack;
+  data.payloadBytes = 7;
+  tracker.processPacket(data);
+
+  const auto afterData = tracker.getConnection(key);
+  ASSERT_TRUE(afterData);
+  EXPECT_EQ(afterData->state, ConnectionState::ESTABLISHED);
+  EXPECT_EQ(afterData->firstToSecond.payloadBytes, 7u);
 }
 
 TEST(ConnectionTrackerTest, RemovesRST) {
   ConnectionTracker tracker;
 
   Packet syn{};
-
   syn.src_ip = 1;
   syn.dst_ip = 2;
   syn.src_port = 1000;
@@ -96,18 +100,18 @@ TEST(ConnectionTrackerTest, RemovesRST) {
   syn.syn = true;
 
   Packet rst = syn;
-
   rst.syn = false;
   rst.rst = true;
 
   tracker.processPacket(syn);
   tracker.processPacket(rst);
 
-  EXPECT_EQ(tracker.getActiveConnectionsCount(), 0);
+  EXPECT_EQ(tracker.getActiveConnectionsCount(), 0u);
 }
 
 TEST(ConnectionTrackerTest, CountsBothDirectionsInOneFlow) {
   ConnectionTracker tracker;
+
   Packet syn{};
   syn.src_ip = syn.dst_ip = 1;
   syn.src_port = 50000;
@@ -120,10 +124,10 @@ TEST(ConnectionTrackerTest, CountsBothDirectionsInOneFlow) {
   reply.src_port = 80;
   reply.dst_port = 50000;
   reply.syn = reply.ack_flag = true;
+  reply.ack = 1;
   reply.payloadBytes = 12;
-  reply.ack=1;
   tracker.processPacket(reply);
-  tracker.processPacket(reply); // Count observed bytes, including duplicates.
+  tracker.processPacket(reply); // Observed byte totals include retransmissions.
 
   const auto opening = tracker.getConnection({1, 1, 50000, 80});
   ASSERT_TRUE(opening);
@@ -150,6 +154,7 @@ TEST(ConnectionTrackerTest, CountsBothDirectionsInOneFlow) {
 
 TEST(ConnectionTrackerTest, KeepsDifferentEndpointPairsSeparate) {
   ConnectionTracker tracker;
+
   Packet syn{};
   syn.src_ip = 2;
   syn.dst_ip = 1;
@@ -158,7 +163,7 @@ TEST(ConnectionTrackerTest, KeepsDifferentEndpointPairsSeparate) {
   syn.syn = true;
   tracker.processPacket(syn);
 
-  // The same addresses and ports with different IP/port pairings.
+  // The same addresses and ports form different endpoint pairs here.
   syn.src_ip = 1;
   syn.dst_ip = 2;
   tracker.processPacket(syn);
