@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include <network_guardian/domain/ConnectionKey.hpp>
 #include <network_guardian/domain/ConnectionState.hpp>
@@ -23,4 +24,7 @@ struct Connection {
   std::optional<FlowDirection> initiatorDirection{};
   DirectionCounters firstToSecond{};
   DirectionCounters secondToFirst{};
+
+  uint32_t initiatorNextSeq{0};
+  std::optional<uint32_t> responderNextSeq{};
 };

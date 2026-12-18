@@ -1,5 +1,6 @@
 #include <network_guardian/application/ConnectionTracker.hpp>
 
+
 void ConnectionTracker::processPacket(const Packet &packet) {
   const ConnectionKey key{packet.src_ip, packet.dst_ip, packet.src_port,
                           packet.dst_port};
@@ -27,10 +28,7 @@ void ConnectionTracker::processPacket(const Packet &packet) {
 
   // Keep the existing opening transition tied to the initiating direction.
   // The full handshake rules are handled separately.
-  if (conn.state != ConnectionState::SYN_RECEIVED ||
-      conn.initiatorDirection == direction || packet.rst) {
-    conn.state = stateMachine.transition(conn.state, packet);
-  }
+  stateMachine.observe(conn, packet, direction);
 
   conn.last_seq = packet.seq;
   conn.last_ack = packet.ack;
