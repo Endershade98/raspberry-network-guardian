@@ -172,3 +172,110 @@ TEST(ConnectionTrackerTest, KeepsDifferentEndpointPairsSeparate) {
   EXPECT_TRUE(tracker.getConnection({2, 1, 50000, 80}));
   EXPECT_TRUE(tracker.getConnection({1, 2, 50000, 80}));
 }
+
+TEST(ConnectionTrackerTest, KeepsHalfClosedMidstreamFlowUntilBothFinAcks) {
+  ConnectionTracker tracker;
+  const ConnectionKey key{1, 2, 1000, 80};
+
+  Packet left{};
+  left.src_ip = 1;
+  left.dst_ip = 2;
+  left.src_port = 1000;
+  left.dst_port = 80;
+  left.ack_flag = true;
+  left.seq = 100;
+  tracker.processPacket(left);
+
+  const auto partial = tracker.getConnection(key);
+  ASSERT_TRUE(partial);
+  EXPECT_EQ(partial->state, ConnectionState::MIDSTREAM);
+  EXPECT_FALSE(partial->initiatorDirection);
+
+  left.fin = true;
+  left.payloadBytes = 2;
+  tracker.processPacket(left);
+
+  Packet right{};
+  right.src_ip = 2;
+  right.dst_ip = 1;
+  right.src_port = 80;
+  right.dst_port = 1000;
+  right.ack_flag = true;
+  right.ack = 103;
+  right.seq = 200;
+  tracker.processPacket(right);
+
+  const auto halfClosed = tracker.getConnection(key);
+  ASSERT_TRUE(halfClosed);
+  EXPECT_EQ(halfClosed->state, ConnectionState::FIN_WAIT);
+
+  right.fin = true;
+  tracker.processPacket(right);
+  ASSERT_TRUE(tracker.getConnection(key));
+
+  left.fin = false;
+  left.payloadBytes = 0;
+  left.seq = 103;
+  left.ack = 200;
+  tracker.processPacket(left);
+  ASSERT_TRUE(tracker.getConnection(key));
+
+  left.ack = 201;
+  tracker.processPacket(left);
+  EXPECT_FALSE(tracker.getConnection(key));
+}
+
+TEST(ConnectionTrackerTest, ReusesKeyForNewOpeningSequence) {
+  ConnectionTracker tracker;
+  const ConnectionKey key{1, 2, 1000, 80};
+
+  Packet syn{};
+  syn.src_ip = 1;
+  syn.dst_ip = 2;
+  syn.src_port = 1000;
+  syn.dst_port = 80;
+  syn.syn = true;
+  syn.seq = 100;
+  tracker.processPacket(syn);
+  tracker.processPacket(syn);
+
+  const auto retransmitted = tracker.getConnection(key);
+  ASSERT_TRUE(retransmitted);
+  EXPECT_EQ(retransmitted->firstToSecond.segments, 2u);
+
+  syn.seq = 200;
+  tracker.processPacket(syn);
+
+  const auto replacement = tracker.getConnection(key);
+  ASSERT_TRUE(replacement);
+  EXPECT_EQ(replacement->firstToSecond.segments, 1u);
+  EXPECT_EQ(replacement->initiatorNextSeq, 201u);
+}
+
+TEST(ConnectionTrackerTest, BoundsCapacityAndExpiresAtIdleDeadline) {
+  using namespace std::chrono_literals;
+  ConnectionTracker tracker{1, 10s};
+  const auto start = ConnectionTracker::Clock::time_point{};
+
+  Packet first{};
+  first.src_ip = 1;
+  first.dst_ip = 2;
+  first.src_port = 1000;
+  first.dst_port = 80;
+  first.syn = true;
+
+  Packet second = first;
+  second.src_port = 1001;
+
+  tracker.processPacket(first, start);
+  tracker.processPacket(second, start + 1s);
+  EXPECT_EQ(tracker.getActiveConnectionsCount(), 1u);
+  EXPECT_FALSE(tracker.getConnection({1, 2, 1001, 80}));
+
+  tracker.processPacket(first, start + 2s);
+  EXPECT_EQ(tracker.expireInactive(start + 11s), 0u);
+  EXPECT_EQ(tracker.expireInactive(start + 12s), 1u);
+
+  tracker.processPacket(second, start + 12s);
+  EXPECT_TRUE(tracker.getConnection({1, 2, 1001, 80}));
+}
