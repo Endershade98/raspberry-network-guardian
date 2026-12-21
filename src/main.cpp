@@ -1,5 +1,10 @@
+#include <network_guardian/application/ConnectionTracker.hpp>
+#include <network_guardian/application/PacketMapper.hpp>
+#include <network_guardian/application/PacketParser.hpp>
 #include <network_guardian/infrastructure/RawSocketSniffer.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <pthread.h>
 #include <signal.h>
 #include <time.h>
@@ -25,7 +30,27 @@ int main(int argc, char *argv[]) {
   }
 
   const std::string interface = argc > 1 ? argv[1] : "eth0";
+  PacketParser parser;
+  PacketMapper mapper;
+  ConnectionTracker tracker;
+  std::uint64_t parsedTcpSegments = 0;
+  std::size_t periodicallyExpiredFlows = 0;
+
+  // Declare the sniffer last so its worker stops before these objects die.
   RawSocketSniffer sniffer(interface);
+
+  sniffer.setCallback([&](const std::uint8_t *frame, std::size_t length) {
+    const auto parsed = parser.parse(frame, length);
+    if (!parsed) {
+      return;
+    }
+
+    tracker.processPacket(mapper.map(*parsed));
+    ++parsedTcpSegments;
+  });
+
+  sniffer.setTickCallback(
+      [&] { periodicallyExpiredFlows += tracker.expireInactive(); });
 
   if (!sniffer.start()) {
     std::cerr << "[ERROR] Failed to start capture on " << interface << '\n';
@@ -53,6 +78,13 @@ int main(int argc, char *argv[]) {
   }
 
   sniffer.stop();
+
+  // stop() joins the worker, so these reads have no concurrent writers.
+  std::cout << "[INFO] Parsed TCP segments: " << parsedTcpSegments << '\n'
+            << "[INFO] Flows expired by periodic sweep: "
+            << periodicallyExpiredFlows << '\n'
+            << "[INFO] Active flows at shutdown: "
+            << tracker.getActiveConnectionsCount() << '\n';
 
   // Read after join so a receive error during shutdown is also visible.
   const int receiveError = sniffer.captureError();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <string>
 #include <thread>
 
@@ -18,6 +19,9 @@ public:
   // It must return promptly and must not throw.
   void setCallback(PacketCallback cb) override;
 
+  // Configure while stopped. Called periodically on the capture thread.
+  void setTickCallback(std::function<void()> cb);
+
   // Zero until the capture worker encounters a fatal receive error.
   int captureError() const noexcept;
 
@@ -30,4 +34,5 @@ private:
   std::atomic<int> receiveError{0};
   std::thread worker;
   PacketCallback callback;
+  std::function<void()> tickCallback;
 };

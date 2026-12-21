@@ -16,6 +16,8 @@
 #include <system_error>
 #include <utility>
 
+#include <chrono>
+
 namespace {
 
 constexpr std::size_t captureBufferSize = 65536;
@@ -97,8 +99,16 @@ void RawSocketSniffer::stop() {
 
 void RawSocketSniffer::captureLoop() {
   uint8_t buffer[captureBufferSize];
-
+  using Clock = std::chrono::steady_clock;
+  auto nextTick = Clock::now() + std::chrono::seconds{1};
   while (!stopRequested.load()) {
+    if (tickCallback) {
+      const auto now = Clock::now();
+      if (now >= nextTick) {
+        nextTick = now + std::chrono::seconds{1};
+        tickCallback();
+      }
+    }
     const ssize_t length =
         recvfrom(sockfd, buffer, sizeof(buffer), 0, nullptr, nullptr);
 
@@ -132,7 +142,14 @@ void RawSocketSniffer::setCallback(PacketCallback cb) {
 
   callback = std::move(cb);
 }
+void RawSocketSniffer::setTickCallback(std::function<void()> cb) {
+  if (worker.joinable()) {
+    throw std::logic_error(
+        "Stop the sniffer before changing its tick callback");
+  }
 
+  tickCallback = std::move(cb);
+}
 int RawSocketSniffer::captureError() const noexcept {
   return receiveError.load();
 }
