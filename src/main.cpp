@@ -1,76 +1,73 @@
-// src/main.cpp
-
 #include <network_guardian/infrastructure/RawSocketSniffer.hpp>
 
-#include <atomic>
-#include <csignal>
+#include <pthread.h>
+#include <signal.h>
+#include <time.h>
+
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <string>
 
-namespace {
-
-std::atomic<bool> running{true};
-
-void signalHandler(int signal) {
-  std::cout << "\n[INFO] Shutdown signal received: " << signal << "\n";
-
-  running = false;
-}
-
-void registerSignals() {
-  std::signal(SIGINT, signalHandler);
-
-  std::signal(SIGTERM, signalHandler);
-}
-
-std::string defaultInterface() { return "eth0"; }
-
-} // namespace
-
 int main(int argc, char *argv[]) {
+  sigset_t stopSignals;
+  sigemptyset(&stopSignals);
+  sigaddset(&stopSignals, SIGINT);
+  sigaddset(&stopSignals, SIGTERM);
 
-  registerSignals();
-
-  std::string interface = defaultInterface();
-
-  if (argc > 1) {
-    interface = argv[1];
-  }
-
-  std::cout << "[INFO] Raspberry Network Guardian starting\n";
-
-  std::cout << "[INFO] Interface: " << interface << "\n";
-
-  RawSocketSniffer sniffer(interface);
-
-  sniffer.setCallback([](const uint8_t *, std::size_t length) {
-    std::cout << "[PACKET] captured " << length << " bytes\n";
-  });
-
-  if (!sniffer.start()) {
-
-    std::cerr << "[ERROR] Failed to start packet sniffer\n";
-
+  // Block before starting the capture thread so it inherits the mask.
+  const int maskError = pthread_sigmask(SIG_BLOCK, &stopSignals, nullptr);
+  if (maskError != 0) {
+    std::cerr << "[ERROR] Failed to block stop signals: "
+              << std::strerror(maskError) << '\n';
     return EXIT_FAILURE;
   }
 
-  std::cout << "[INFO] Capture started\n";
+  const std::string interface = argc > 1 ? argv[1] : "eth0";
+  RawSocketSniffer sniffer(interface);
 
-  while (running) {
-    // Future:
-    // CLI commands
-    // metrics
-    // persistence loop
-    // state monitoring
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  if (!sniffer.start()) {
+    std::cerr << "[ERROR] Failed to start capture on " << interface << '\n';
+    return EXIT_FAILURE;
   }
 
-  std::cout << "[INFO] Stopping capture...\n";
+  std::cout << "[INFO] Capture started on " << interface << std::endl;
+
+  int waitError = 0;
+  while (sniffer.captureError() == 0) {
+    // Wake periodically to notice a worker failure without an external signal.
+    const timespec waitTimeout{0, 200'000'000};
+    const int signal = sigtimedwait(&stopSignals, nullptr, &waitTimeout);
+
+    if (signal >= 0) {
+      std::cout << "[INFO] Stop signal received: " << signal << '\n';
+      break;
+    }
+
+    const int error = errno;
+    if (error != EAGAIN && error != EINTR) {
+      waitError = error;
+      break;
+    }
+  }
 
   sniffer.stop();
 
-  std::cout << "[INFO] Shutdown completed\n";
+  // Read after join so a receive error during shutdown is also visible.
+  const int receiveError = sniffer.captureError();
+  if (receiveError != 0) {
+    std::cerr << "[ERROR] Capture receive failed: "
+              << std::strerror(receiveError) << '\n';
+    return EXIT_FAILURE;
+  }
 
+  if (waitError != 0) {
+    std::cerr << "[ERROR] Signal wait failed: " << std::strerror(waitError)
+              << '\n';
+    return EXIT_FAILURE;
+  }
+
+  std::cout << "[INFO] Shutdown completed\n";
   return EXIT_SUCCESS;
 }

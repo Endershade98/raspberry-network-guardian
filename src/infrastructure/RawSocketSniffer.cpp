@@ -1,147 +1,138 @@
-// src/infrastructure/RawSocketSniffer.cpp
-
 #include <network_guardian/infrastructure/RawSocketSniffer.hpp>
 
+#include <arpa/inet.h>
 #include <net/ethernet.h>
 #include <net/if.h>
 #include <netpacket/packet.h>
-#include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include <cerrno>
-#include <cstring>
+#include <cstddef>
+#include <cstdio>
 #include <iostream>
-#include <netinet/in.h>
+#include <stdexcept>
+#include <system_error>
+#include <utility>
+
+namespace {
+
+constexpr std::size_t captureBufferSize = 65536;
+
+} // namespace
 
 RawSocketSniffer::RawSocketSniffer(const std::string &iface)
-    : sockfd(-1), interface(iface), running(false) {}
+    : interface(iface) {}
 
 RawSocketSniffer::~RawSocketSniffer() { stop(); }
 
 bool RawSocketSniffer::start() {
-  if (running)
-    return true;
+  if (worker.joinable()) {
+    // After a worker failure, stop() must join it before another start().
+    return captureError() == 0;
+  }
 
-  sockfd = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+  receiveError.store(0);
+  stopRequested.store(false);
 
+  const unsigned int interfaceIndex = if_nametoindex(interface.c_str());
+  if (interfaceIndex == 0) {
+    std::perror("if_nametoindex");
+    return false;
+  }
+
+  sockfd = socket(AF_PACKET, SOCK_RAW | SOCK_CLOEXEC, htons(ETH_P_ALL));
   if (sockfd < 0) {
-    perror("socket");
+    std::perror("socket");
     return false;
   }
 
-  timeval timeout{};
-
-  timeout.tv_sec = 1;
-  timeout.tv_usec = 0;
-
-  setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-
-  ifreq ifr{};
-
-  strncpy(ifr.ifr_name, interface.c_str(), IFNAMSIZ - 1);
-
-  if (ioctl(sockfd, SIOCGIFINDEX, &ifr) < 0) {
-    perror("ioctl");
-    close(sockfd);
-    sockfd = -1;
+  // With no traffic, the receive timeout lets the worker check for stop.
+  const timeval timeout{1, 0};
+  if (setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) <
+      0) {
+    std::perror("setsockopt(SO_RCVTIMEO)");
+    stop();
     return false;
   }
 
-  sockaddr_ll addr{};
+  sockaddr_ll address{};
+  address.sll_family = AF_PACKET;
+  address.sll_protocol = htons(ETH_P_ALL);
+  address.sll_ifindex = static_cast<int>(interfaceIndex);
 
-  addr.sll_family = AF_PACKET;
-
-  addr.sll_ifindex = ifr.ifr_ifindex;
-
-  addr.sll_protocol = htons(ETH_P_ALL);
-
-  if (bind(sockfd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0) {
-    perror("bind");
-
-    close(sockfd);
-    sockfd = -1;
-
+  if (bind(sockfd, reinterpret_cast<const sockaddr *>(&address),
+           sizeof(address)) < 0) {
+    std::perror("bind");
+    stop();
     return false;
   }
 
-  running = true;
-
-  worker = std::thread(&RawSocketSniffer::captureLoop, this);
+  try {
+    worker = std::thread(&RawSocketSniffer::captureLoop, this);
+  } catch (const std::system_error &error) {
+    std::cerr << "Failed to create capture thread: " << error.what() << '\n';
+    stop();
+    return false;
+  }
 
   return true;
 }
 
 void RawSocketSniffer::stop() {
-  running = false;
+  stopRequested.store(true);
 
-  if (worker.joinable())
+  // The worker can still be inside recvfrom(), so keep the socket open
+  // until it has returned and the thread has exited.
+  if (worker.joinable()) {
     worker.join();
+  }
 
-  if (sockfd != -1) {
+  if (sockfd >= 0) {
     close(sockfd);
     sockfd = -1;
   }
 }
 
 void RawSocketSniffer::captureLoop() {
+  uint8_t buffer[captureBufferSize];
 
-  uint8_t buffer[BUFFER_SIZE];
+  while (!stopRequested.load()) {
+    const ssize_t length =
+        recvfrom(sockfd, buffer, sizeof(buffer), 0, nullptr, nullptr);
 
-  while (running) {
+    if (length < 0) {
+      const int error = errno;
 
-    ssize_t len = recvfrom(sockfd, buffer, sizeof(buffer), 0, nullptr, nullptr);
-
-    if (!running)
-      break;
-
-    if (len < 0) {
-      if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+      // A timeout or interrupted receive gives the loop another stop check.
+      if (error == EAGAIN || error == EWOULDBLOCK || error == EINTR) {
         continue;
-
-      break;
-    }
-
-    if (len == 0)
-      continue;
-
-    if (callback) {
-
-      /*
-       * Loopback Linux:
-       *
-       * lo può arrivare come:
-       *
-       *  16 byte cooked header
-       *  oppure
-       *  ethernet fake header
-       *
-       */
-
-      if (interface == "lo") {
-
-        /*
-         * Linux loopback cooked header
-         * protocol field:
-         *
-         * offset 14-15
-         */
-
-        uint16_t proto = ntohs(*reinterpret_cast<uint16_t *>(buffer + 14));
-
-        if (proto == ETH_P_IP) {
-
-          callback(buffer + 16, len - 16);
-
-          continue;
-        }
       }
 
-      callback(buffer, static_cast<size_t>(len));
+      receiveError.store(error);
+      return;
+    }
+
+    if (stopRequested.load()) {
+      return;
+    }
+
+    if (length > 0 && callback) {
+      // The buffer is borrowed by the callback and reused on the next read.
+      callback(buffer, static_cast<std::size_t>(length));
     }
   }
 }
 
 void RawSocketSniffer::setCallback(PacketCallback cb) {
+  if (worker.joinable()) {
+    throw std::logic_error("Stop the sniffer before changing its callback");
+  }
+
   callback = std::move(cb);
+}
+
+int RawSocketSniffer::captureError() const noexcept {
+  return receiveError.load();
 }

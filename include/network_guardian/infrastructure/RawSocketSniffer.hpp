@@ -1,5 +1,3 @@
-// include/network_guardian/infrastructure/RawSocketSniffer.hpp
-
 #pragma once
 
 #include <atomic>
@@ -8,28 +6,28 @@
 
 #include <network_guardian/interfaces/RawSnifferInterface.hpp>
 
-#define BUFFER_SIZE 65536
-#define ETH_P_ALL 0x0003
-#define IFNAMSIZ 16
-#define SIOCGIFINDEX 0x8933
-
 class RawSocketSniffer : public RawSocketSnifferInterface {
 public:
   explicit RawSocketSniffer(const std::string &interface);
-  ~RawSocketSniffer();
+  ~RawSocketSniffer() override;
 
   bool start() override;
   void stop() override;
+
+  // Configure while stopped. The callback runs on the capture thread.
+  // It must return promptly and must not throw.
   void setCallback(PacketCallback cb) override;
+
+  // Zero until the capture worker encounters a fatal receive error.
+  int captureError() const noexcept;
 
 private:
   void captureLoop();
 
   int sockfd{-1};
-
   std::string interface;
-  std::atomic<bool> running{false};
+  std::atomic<bool> stopRequested{false};
+  std::atomic<int> receiveError{0};
   std::thread worker;
-
   PacketCallback callback;
 };
